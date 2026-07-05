@@ -1,0 +1,643 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unwrap — find where a blocked link actually goes</title>
+<style>
+  :root {
+    --bg: #f3f5f2;
+    --surface: #ffffff;
+    --surface-2: #eef1ee;
+    --border: #d7ddda;
+    --text: #16201d;
+    --muted: #57645f;
+    --accent: #a8721c;
+    --accent-ink: #ffffff;
+    --ok: #2f8f63;
+    --ok-bg: #e7f3ec;
+    --danger: #b3452f;
+    --danger-bg: #f9ece8;
+    --font-mono: ui-monospace, "Cascadia Code", "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+    --font-serif: ui-serif, Georgia, "Iowan Old Style", "Times New Roman", serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #10151a;
+      --surface: #181f24;
+      --surface-2: #1e262b;
+      --border: #2b3540;
+      --text: #eaf0ee;
+      --muted: #98a6a2;
+      --accent: #d9a441;
+      --accent-ink: #1a1305;
+      --ok: #6fc496;
+      --ok-bg: #16241d;
+      --danger: #e08469;
+      --danger-bg: #2a1a16;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #10151a;
+    --surface: #181f24;
+    --surface-2: #1e262b;
+    --border: #2b3540;
+    --text: #eaf0ee;
+    --muted: #98a6a2;
+    --accent: #d9a441;
+    --accent-ink: #1a1305;
+    --ok: #6fc496;
+    --ok-bg: #16241d;
+    --danger: #e08469;
+    --danger-bg: #2a1a16;
+  }
+  :root[data-theme="light"] {
+    --bg: #f3f5f2;
+    --surface: #ffffff;
+    --surface-2: #eef1ee;
+    --border: #d7ddda;
+    --text: #16201d;
+    --muted: #57645f;
+    --accent: #a8721c;
+    --accent-ink: #ffffff;
+    --ok: #2f8f63;
+    --ok-bg: #e7f3ec;
+    --danger: #b3452f;
+    --danger-bg: #f9ece8;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-serif);
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    padding: clamp(20px, 5vw, 56px) clamp(16px, 6vw, 24px) 64px;
+  }
+  .page {
+    max-width: 720px;
+    margin: 0 auto;
+  }
+
+  .eyebrow {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--accent);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .eyebrow::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    display: inline-block;
+  }
+
+  h1 {
+    font-family: var(--font-mono);
+    font-weight: 600;
+    font-size: clamp(24px, 4vw, 32px);
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+    margin: 14px 0 8px;
+    text-wrap: balance;
+  }
+  .lede {
+    font-family: var(--font-serif);
+    font-size: 16.5px;
+    line-height: 1.55;
+    color: var(--muted);
+    max-width: 58ch;
+    margin: 0 0 32px;
+  }
+  .lede code {
+    font-family: var(--font-mono);
+    font-size: 0.92em;
+    background: var(--surface-2);
+    padding: 0.1em 0.4em;
+    border-radius: 4px;
+    color: var(--text);
+  }
+
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: clamp(16px, 3vw, 24px);
+  }
+  .field-label {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    display: block;
+    margin-bottom: 8px;
+  }
+
+  .input-row {
+    position: relative;
+  }
+  .input-row::before {
+    content: "›";
+    position: absolute;
+    left: 14px;
+    top: 13px;
+    font-family: var(--font-mono);
+    color: var(--accent);
+    font-size: 16px;
+    pointer-events: none;
+  }
+  textarea {
+    width: 100%;
+    resize: vertical;
+    min-height: 84px;
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px 12px 30px;
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    line-height: 1.5;
+    word-break: break-all;
+  }
+  textarea:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 14px;
+    flex-wrap: wrap;
+  }
+  button {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+    border-radius: 7px;
+    padding: 9px 16px;
+    border: 1px solid transparent;
+    transition: transform 0.08s ease, opacity 0.15s ease;
+  }
+  button:active { transform: translateY(1px); }
+  @media (prefers-reduced-motion: reduce) {
+    button, .hop { transition: none !important; animation: none !important; }
+  }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .btn-primary {
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-weight: 600;
+  }
+  .btn-primary:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .btn-ghost {
+    background: transparent;
+    color: var(--muted);
+    border-color: var(--border);
+  }
+  .btn-ghost:hover { color: var(--text); border-color: var(--muted); }
+  .hint {
+    font-size: 12.5px;
+    color: var(--muted);
+    font-family: var(--font-serif);
+  }
+
+  .status {
+    margin-top: 16px;
+    padding: 10px 14px;
+    border-radius: 8px;
+    font-family: var(--font-mono);
+    font-size: 13px;
+    display: none;
+  }
+  .status.show { display: block; }
+  .status.error { background: var(--danger-bg); color: var(--danger); }
+  .status.info { background: var(--surface-2); color: var(--muted); }
+
+  .chain {
+    margin-top: 28px;
+    display: none;
+  }
+  .chain.show { display: block; }
+
+  .hop {
+    position: relative;
+    padding: 14px 16px 14px 46px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    margin-bottom: 10px;
+  }
+  .hop-num {
+    position: absolute;
+    left: 14px;
+    top: 14px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--muted);
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .hop::after {
+    content: "";
+    position: absolute;
+    left: 25px;
+    top: 40px;
+    bottom: -20px;
+    width: 1px;
+    background: var(--border);
+  }
+  .hop:last-child::after,
+  .hop.final::after {
+    display: none;
+  }
+  .hop-host {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-bottom: 4px;
+  }
+  .hop-url {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    line-height: 1.5;
+    word-break: break-all;
+    color: var(--text);
+  }
+
+  .hop.final {
+    border-color: var(--ok);
+    background: var(--ok-bg);
+  }
+  .hop.final .hop-num {
+    background: var(--ok);
+    border-color: var(--ok);
+    color: var(--accent-ink);
+  }
+  .hop.final .hop-host {
+    color: var(--ok);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .pill {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    background: var(--ok);
+    color: var(--accent-ink);
+    padding: 2px 8px;
+    border-radius: 999px;
+  }
+  .hop-actions {
+    margin-top: 10px;
+    display: flex;
+    gap: 8px;
+  }
+  .hop-actions button {
+    font-size: 12px;
+    padding: 6px 12px;
+  }
+
+  details.about {
+    margin-top: 28px;
+    border-top: 1px solid var(--border);
+    padding-top: 16px;
+  }
+  details.about summary {
+    cursor: pointer;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  details.about summary:hover { color: var(--text); }
+  details.about .about-body {
+    font-size: 14.5px;
+    line-height: 1.6;
+    color: var(--muted);
+    margin-top: 12px;
+    max-width: 58ch;
+  }
+  details.about .about-body p { margin: 0 0 12px; }
+  details.about .about-body strong { color: var(--text); }
+
+  .recent {
+    margin-top: 10px;
+  }
+  .recent-item {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--muted);
+    background: none;
+    border: none;
+    text-align: left;
+    padding: 6px 0;
+    width: 100%;
+    word-break: break-all;
+    border-bottom: 1px dashed var(--border);
+  }
+  .recent-item:hover { color: var(--accent); }
+
+  .toast {
+    position: fixed;
+    bottom: 22px;
+    left: 50%;
+    transform: translateX(-50%) translateY(8px);
+    background: var(--text);
+    color: var(--bg);
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    padding: 8px 16px;
+    border-radius: 999px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.18s ease, transform 0.18s ease;
+  }
+  .toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+</style>
+</head>
+<body>
+
+<div class="page">
+  <div class="eyebrow">Unwrap</div>
+  <h1>Find where a blocked link actually goes</h1>
+  <p class="lede">
+    Tracking and redirect links — like <code>click.example-tracker.com</code>, <code>l.facebook.com</code>,
+    or a shop's own click-tracker — carry the real destination inside their own
+    address, encoded in a query parameter. Paste one below and this decodes it
+    entirely in your browser: no request ever reaches the blocked domain.
+  </p>
+
+  <div class="panel">
+    <label class="field-label" for="input">Paste the blocked link</label>
+    <div class="input-row">
+      <textarea id="input" placeholder="https://click.example-tracker.com/go?url=https%3A%2F%2Fwww.example-shop.com%2Fproducts%2Fitem-42" spellcheck="false" autocomplete="off"></textarea>
+    </div>
+    <div class="actions">
+      <button class="btn-primary" id="extractBtn">Extract destination</button>
+      <button class="btn-ghost" id="clearBtn">Clear</button>
+      <span class="hint">Extracts automatically as you paste, too.</span>
+    </div>
+    <div class="status" id="status"></div>
+    <div class="chain" id="chain"></div>
+  </div>
+
+  <div class="recent" id="recentWrap" style="display:none;">
+    <label class="field-label" style="margin-top:24px;">Recent on this device</label>
+    <div id="recentList"></div>
+  </div>
+
+  <details class="about">
+    <summary>How this works, and how to use it on another computer</summary>
+    <div class="about-body">
+      <p>
+        <strong>The method.</strong> Redirect and tracking links don't hide the
+        destination on a server — they put it right in the URL, usually as a
+        <code style="font-family:var(--font-mono);background:var(--surface-2);padding:0 4px;border-radius:4px;">url=</code>,
+        <code style="font-family:var(--font-mono);background:var(--surface-2);padding:0 4px;border-radius:4px;">u=</code>, or
+        <code style="font-family:var(--font-mono);background:var(--surface-2);padding:0 4px;border-radius:4px;">target=</code>
+        parameter, percent-encoded. This page parses that structure locally and
+        unwraps it, repeating the process if a link is wrapped more than once.
+        It does <strong>not</strong> work on true short links (like bit.ly),
+        since those require actually contacting the shortener's server to
+        resolve — which is exactly what a VPN block prevents.
+      </p>
+      <p>
+        <strong>Using it elsewhere.</strong> This is a single, self-contained
+        HTML file — nothing to install, no extension permissions to grant.
+        Copy this file to any computer and open it directly in Brave (or any
+        browser); it works fully offline. Everything runs client-side, so it
+        behaves the same whether your VPN is on or off.
+      </p>
+    </div>
+  </details>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  var input = document.getElementById('input');
+  var extractBtn = document.getElementById('extractBtn');
+  var clearBtn = document.getElementById('clearBtn');
+  var statusEl = document.getElementById('status');
+  var chainEl = document.getElementById('chain');
+  var toastEl = document.getElementById('toast');
+  var recentWrap = document.getElementById('recentWrap');
+  var recentList = document.getElementById('recentList');
+
+  var WRAP_KEYS = ['url', 'u', 'target', 'redirect', 'redir', 'dest', 'destination', 'link', 'q', 'to', 'out', 'goto', 'r', 'continue'];
+
+  function extractUrlSubstring(text) {
+    var match = text.match(/https?:\/\/[^\s"'<>]+/i);
+    if (!match) return null;
+    return match[0].replace(/[),.\]'"]+$/, '');
+  }
+
+  function bestParamCandidate(u) {
+    var best = null;
+    var bestScore = -1;
+    u.searchParams.forEach(function (value, key) {
+      var candidates = [value];
+      try { candidates.push(decodeURIComponent(value)); } catch (e) {}
+      candidates.forEach(function (val) {
+        if (/^https?:\/\//i.test(val)) {
+          var score = val.length + (WRAP_KEYS.indexOf(key.toLowerCase()) !== -1 ? 1000 : 0);
+          if (score > bestScore) { bestScore = score; best = val; }
+        }
+      });
+    });
+    return best;
+  }
+
+  function unwrapOnce(urlStr) {
+    var u;
+    try { u = new URL(urlStr); } catch (e) { return null; }
+    var fromParams = bestParamCandidate(u);
+    if (fromParams && fromParams !== urlStr) return fromParams;
+
+    var rawMatch = urlStr.match(/https?%3A%2F%2F[^&#\s]+/i);
+    if (rawMatch) {
+      try {
+        var decoded = decodeURIComponent(rawMatch[0]);
+        if (decoded !== urlStr) return decoded;
+      } catch (e) {}
+    }
+    return null;
+  }
+
+  function buildChain(rawInput) {
+    var first = extractUrlSubstring(rawInput.trim());
+    if (!first) return null;
+    var chain = [first];
+    var current = first;
+    for (var depth = 0; depth < 8; depth++) {
+      var next = unwrapOnce(current);
+      if (!next || chain.indexOf(next) !== -1) break;
+      chain.push(next);
+      current = next;
+    }
+    return chain;
+  }
+
+  function hostOf(urlStr) {
+    try { return new URL(urlStr).hostname; } catch (e) { return urlStr; }
+  }
+
+  function escapeHtml(s) {
+    return s.replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function render(chain) {
+    chainEl.innerHTML = '';
+    chain.forEach(function (url, i) {
+      var isFinal = i === chain.length - 1;
+      var hop = document.createElement('div');
+      hop.className = 'hop' + (isFinal ? ' final' : '');
+      hop.innerHTML =
+        '<div class="hop-num">' + (i + 1) + '</div>' +
+        '<div class="hop-host">' + (isFinal ? '<span class="pill">Destination</span> ' : '') + escapeHtml(hostOf(url)) + '</div>' +
+        '<div class="hop-url">' + escapeHtml(url) + '</div>' +
+        (isFinal ? '<div class="hop-actions"><button class="btn-primary" data-copy="' + encodeURIComponent(url) + '">Copy</button><a href="#" target="_blank" rel="noopener noreferrer"><button class="btn-ghost" type="button" onclick="event.stopPropagation()">Open ↗</button></a></div>' : '');
+      chainEl.appendChild(hop);
+    });
+
+    var finalUrl = chain[chain.length - 1];
+    var openBtn = chainEl.querySelector('.hop.final a');
+    if (openBtn) openBtn.setAttribute('href', finalUrl);
+    var copyBtn = chainEl.querySelector('.hop.final [data-copy]');
+    if (copyBtn) {
+      copyBtn.onclick = function () { copyText(finalUrl); };
+    }
+
+    chainEl.classList.add('show');
+
+    if (chain.length === 1) {
+      showStatus('info', 'No wrapped parameter found — this already looks like a direct link.');
+    } else {
+      showStatus('', '');
+      statusEl.classList.remove('show');
+    }
+  }
+
+  function showStatus(kind, msg) {
+    statusEl.className = 'status show' + (kind ? ' ' + kind : '');
+    statusEl.textContent = msg;
+  }
+
+  function copyText(text) {
+    navigator.clipboard.writeText(text).then(function () {
+      toast('Copied destination link');
+    }).catch(function () {
+      toast('Could not copy — select and copy manually');
+    });
+  }
+
+  var toastTimer;
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.classList.remove('show'); }, 1800);
+  }
+
+  function saveRecent(inputUrl, finalUrl) {
+    var list;
+    try { list = JSON.parse(localStorage.getItem('unwrapHistory') || '[]'); } catch (e) { list = []; }
+    list = list.filter(function (item) { return item.input !== inputUrl; });
+    list.unshift({ input: inputUrl, output: finalUrl });
+    list = list.slice(0, 5);
+    localStorage.setItem('unwrapHistory', JSON.stringify(list));
+    renderRecent();
+  }
+
+  function renderRecent() {
+    var list;
+    try { list = JSON.parse(localStorage.getItem('unwrapHistory') || '[]'); } catch (e) { list = []; }
+    if (!list.length) { recentWrap.style.display = 'none'; return; }
+    recentWrap.style.display = 'block';
+    recentList.innerHTML = '';
+    list.forEach(function (item) {
+      var btn = document.createElement('button');
+      btn.className = 'recent-item';
+      btn.textContent = hostOf(item.input) + '  →  ' + item.output;
+      btn.title = 'Click to reload this input';
+      btn.onclick = function () {
+        input.value = item.input;
+        run();
+      };
+      recentList.appendChild(btn);
+    });
+  }
+
+  function run() {
+    var raw = input.value;
+    if (!raw.trim()) {
+      chainEl.classList.remove('show');
+      showStatus('', '');
+      statusEl.classList.remove('show');
+      return;
+    }
+    var chain = buildChain(raw);
+    if (!chain) {
+      chainEl.classList.remove('show');
+      showStatus('error', 'No link found in that text — paste the full URL.');
+      return;
+    }
+    render(chain);
+    if (chain.length > 1) saveRecent(chain[0], chain[chain.length - 1]);
+  }
+
+  extractBtn.addEventListener('click', run);
+  clearBtn.addEventListener('click', function () {
+    input.value = '';
+    chainEl.classList.remove('show');
+    statusEl.classList.remove('show');
+    input.focus();
+  });
+  input.addEventListener('paste', function () {
+    setTimeout(run, 0);
+  });
+  input.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) run();
+  });
+
+  renderRecent();
+})();
+</script>
+</body>
+</html>
